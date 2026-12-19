@@ -2,6 +2,7 @@ package com.t.assistant;
 
 import android.Manifest;
 import android.app.Activity;
+import android.graphics.Bitmap;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -20,10 +21,14 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Locale;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.label.ImageLabeling;
+import com.google.mlkit.vision.label.defaults.ImageLabelerOptions;
 
 public class MainActivity extends Activity {
     private static final int REQUEST_AUDIO = 41;
     private static final int REQUEST_SPEECH = 42;
+    private static final int REQUEST_CAMERA = 43;
     private static final String PREFS = "t_local_memory";
     private static final String HISTORY = "chat_history";
 
@@ -102,6 +107,11 @@ public class MainActivity extends Activity {
         robot.setText("3D Robotu Gör");
         robot.setOnClickListener(v -> startActivity(new Intent(this, RobotActivity.class)));
         root.addView(robot);
+
+        Button camera = new Button(this);
+        camera.setText("📷 Kamerayla Nesne Tanı");
+        camera.setOnClickListener(v -> takePhoto());
+        root.addView(camera);
 
         Button apps = new Button(this);
         apps.setText("📱 Uygulamalarımı Göster");
@@ -220,6 +230,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_CAMERA && resultCode == RESULT_OK && data != null) {
+            Bundle extras = data.getExtras();
+            Bitmap photo = extras == null ? null : (Bitmap) extras.get("data");
+            if (photo != null) analyzePhoto(photo);
+            else say("Fotoğraf alınamadı. Tekrar deneyebilirsin.");
+            return;
+        }
         if (requestCode == REQUEST_SPEECH && resultCode == RESULT_OK && data != null) {
             ArrayList<String> results =
                     data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
@@ -275,6 +292,43 @@ public class MainActivity extends Activity {
         }
         messageInput.setText(command);
         sendMessage();
+    }
+
+    private void takePhoto() {
+        Intent cameraIntent = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+        if (cameraIntent.resolveActivity(getPackageManager()) != null) {
+            try {
+                startActivityForResult(cameraIntent, REQUEST_CAMERA);
+            } catch (Exception e) {
+                say("Kamera uygulamasını açamadım.");
+            }
+        } else {
+            say("Bu telefonda kullanılabilir kamera uygulaması bulamadım.");
+        }
+    }
+
+    private void analyzePhoto(Bitmap photo) {
+        say("Fotoğrafı inceliyorum...");
+        InputImage image = InputImage.fromBitmap(photo, 0);
+        com.google.mlkit.vision.label.ImageLabeler labeler =
+                ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS);
+        labeler.process(image)
+                .addOnSuccessListener(labels -> {
+                    if (labels == null || labels.isEmpty()) {
+                        say("Fotoğrafta belirgin bir nesne tanıyamadım.");
+                        return;
+                    }
+                    StringBuilder result = new StringBuilder("Fotoğrafta şunları görüyorum: ");
+                    int count = Math.min(3, labels.size());
+                    for (int i = 0; i < count; i++) {
+                        if (i > 0) result.append(", ");
+                        result.append(labels.get(i).getText());
+                    }
+                    say(result.toString());
+                    addToHistory("T (kamera): " + result);
+                })
+                .addOnFailureListener(error ->
+                        say("Nesne tanıma şu anda başarısız oldu."));
     }
 
     private void launchSystemScreen(Intent intent, String message) {
