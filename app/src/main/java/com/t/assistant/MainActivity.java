@@ -250,7 +250,20 @@ public class MainActivity extends Activity {
                 JSONArray messages = new JSONArray();
                 messages.put(new JSONObject()
                         .put("role", "system")
-                        .put("content", "Sen T adlı Türkçe konuşan, yardımcı ve güvenli bir Android asistanısın. Kısa, anlaşılır ve doğru cevap ver."));
+                        .put("content", "Sen T adlı Türkçe konuşan, yardımcı ve güvenli bir Android asistanısın. Kısa, anlaşılır ve doğru cevap ver. Önceki sohbet mesajlarını bağlam olarak kullan; emin olmadığın bilgileri uydurma."));
+                String[] recentLines = history.split("\\n");
+                int end = Math.max(0, recentLines.length - 1);
+                int start = Math.max(0, end - 12);
+                for (int i = start; i < end; i++) {
+                    String line = recentLines[i];
+                    if (line.startsWith("Sen: ")) {
+                        messages.put(new JSONObject().put("role", "user")
+                                .put("content", line.substring(5)));
+                    } else if (line.startsWith("T: ")) {
+                        messages.put(new JSONObject().put("role", "assistant")
+                                .put("content", line.substring(3)));
+                    }
+                }
                 messages.put(new JSONObject().put("role", "user").put("content", userMessage));
                 JSONObject payload = new JSONObject()
                         .put("model", MODEL)
