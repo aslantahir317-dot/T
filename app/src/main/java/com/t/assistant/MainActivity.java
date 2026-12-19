@@ -228,23 +228,65 @@ public class MainActivity extends Activity {
     }
 
     private void handleCommand(String command) {
-        String text = command.toLowerCase(new Locale("tr", "TR"));
+        String text = command.toLowerCase(new Locale("tr", "TR")).trim();
+        addToHistory("Sen: " + command);
+
         if (text.contains("roblox")) {
-            addToHistory("Sen: " + command);
             openRoblox();
-        } else if (text.startsWith("aç ") || text.startsWith("başlat ")) {
-            addToHistory("Sen: " + command);
-            String appName = text.startsWith("aç ")
-                    ? command.substring(3).trim()
-                    : command.substring(7).trim();
+            return;
+        }
+        if (text.contains("ayarları aç") || text.contains("ayarlar aç")) {
+            launchSystemScreen(new Intent(android.provider.Settings.ACTION_SETTINGS),
+                    "Ayarlar ekranını açıyorum.");
+            return;
+        }
+        if (text.contains("wi-fi ayar") || text.contains("wifi ayar")) {
+            launchSystemScreen(new Intent(android.provider.Settings.ACTION_WIFI_SETTINGS),
+                    "Wi-Fi ayarlarını açıyorum.");
+            return;
+        }
+        if (text.contains("bluetooth ayar")) {
+            launchSystemScreen(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS),
+                    "Bluetooth ayarlarını açıyorum.");
+            return;
+        }
+        if (text.contains("arama ekran") || text.contains("telefon ekran")) {
+            launchSystemScreen(new Intent(Intent.ACTION_DIAL),
+                    "Telefon arama ekranını açıyorum. Aramayı sen başlatabilirsin.");
+            return;
+        }
+        if (text.contains("alarm") && (text.contains("aç") || text.contains("kur"))) {
+            launchSystemScreen(new Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS),
+                    "Alarm ekranını açıyorum. Saati oradan ayarlayabilirsin.");
+            return;
+        }
+        if (text.startsWith("aç ") || text.startsWith("başlat ")
+                || text.endsWith(" aç")) {
+            String appName;
+            if (text.startsWith("aç ")) appName = command.substring(3).trim();
+            else if (text.startsWith("başlat ")) appName = command.substring(7).trim();
+            else appName = command.substring(0, command.length() - 3).trim();
             if (openAppByName(appName)) {
                 say(appName + " uygulamasını açıyorum.");
             } else {
                 say(appName + " adlı uygulamayı bulamadım.");
             }
-        } else {
-            messageInput.setText(command);
-            sendMessage();
+            return;
+        }
+        messageInput.setText(command);
+        sendMessage();
+    }
+
+    private void launchSystemScreen(Intent intent, String message) {
+        try {
+            if (intent.resolveActivity(getPackageManager()) != null) {
+                say(message);
+                startActivity(intent);
+            } else {
+                say("Bu ekran bu telefonda açılamıyor.");
+            }
+        } catch (Exception e) {
+            say("Bu ekranı açamadım.");
         }
     }
 
