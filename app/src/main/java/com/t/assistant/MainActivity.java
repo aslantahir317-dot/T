@@ -169,6 +169,7 @@ public class MainActivity extends Activity {
             chatLog.setText(history.isEmpty()
                     ? "Sohbet burada görünecek.\nGeçmiş bu telefonda saklanır."
                     : history);
+        }
     }
 
     private void clearHistory() {
