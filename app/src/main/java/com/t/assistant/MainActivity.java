@@ -4,6 +4,15 @@ import android.Manifest;
 import android.app.Activity;
 import android.graphics.Bitmap;
 import android.app.AlertDialog;
+import android.text.InputType;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -31,6 +40,9 @@ public class MainActivity extends Activity {
     private static final int REQUEST_CAMERA = 43;
     private static final String PREFS = "t_local_memory";
     private static final String HISTORY = "chat_history";
+    private static final String API_KEY = "pojinc_user_key";
+    private static final String API_URL = "https://pojinc-api.onrender.com/v1/chat/completions";
+    private static final String MODEL = "qwen/qwen3.8-27b";
 
     private TextView status;
     private TextView chatLog;
@@ -123,6 +135,11 @@ public class MainActivity extends Activity {
         roblox.setOnClickListener(v -> openRoblox());
         root.addView(roblox);
 
+        Button keyButton = new Button(this);
+        keyButton.setText("🔑 Pojinc API Anahtarı");
+        keyButton.setOnClickListener(v -> editApiKey());
+        root.addView(keyButton);
+
         Button clear = new Button(this);
         clear.setText("Sohbet Geçmişini Temizle");
         clear.setOnClickListener(v -> clearHistory());
@@ -137,8 +154,12 @@ public class MainActivity extends Activity {
         messageInput.setText("");
         addToHistory("Sen: " + message);
         String reply = createLocalReply(message);
-        addToHistory("T: " + reply);
-        say(reply);
+        if (reply != null) {
+            addToHistory("T: " + reply);
+            say(reply);
+        } else {
+            askPojinc(message);
+        }
     }
 
     private String createLocalReply(String message) {
@@ -177,7 +198,101 @@ public class MainActivity extends Activity {
         if (text.contains("yardım")) {
             return "Şimdilik sohbet edebilir, saati ve pil seviyesini söyleyebilir, Roblox'u açabilirim.";
         }
-        return "Mesajını sohbet geçmişine kaydettim. Şimdilik sınırlı yerel cevaplar verebiliyorum; gerçek yapay zekâ modelini sonraki aşamada bağlayacağız.";
+        return null;
+    }
+
+    private void editApiKey() {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        input.setHint("Pojinc kullanıcı API anahtarı");
+        String saved = memory.getString(API_KEY, "");
+        if (!saved.isEmpty()) input.setText(saved);
+        new AlertDialog.Builder(this)
+                .setTitle("Pojinc API anahtarı")
+                .setMessage("Anahtar yalnızca bu uygulamanın özel alanında saklanır. GitHub koduna eklenmez.")
+                .setView(input)
+                .setPositiveButton("Kaydet", (dialog, which) -> {
+                    String key = input.getText().toString().trim();
+                    if (key.isEmpty()) {
+                        memory.edit().remove(API_KEY).apply();
+                        say("API anahtarı kaldırıldı.");
+                    } else {
+                        memory.edit().putString(API_KEY, key).apply();
+                        say("Pojinc anahtarı kaydedildi.");
+                    }
+                })
+                .setNegativeButton("Vazgeç", null)
+                .show();
+    }
+
+    private void askPojinc(String userMessage) {
+        String key = memory.getString(API_KEY, "");
+        if (key.isEmpty()) {
+            String warning = "Gerçek yapay zekâ için Pojinc API anahtarını ekle.";
+            addToHistory("T: " + warning);
+            say(warning);
+            return;
+        }
+        status.setText("T düşünüyor...");
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            try {
+                URL url = new URL(API_URL);
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(20000);
+                connection.setReadTimeout(45000);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                connection.setRequestProperty("Authorization", "Bearer " + key);
+
+                JSONArray messages = new JSONArray();
+                messages.put(new JSONObject()
+                        .put("role", "system")
+                        .put("content", "Sen T adlı Türkçe konuşan, yardımcı ve güvenli bir Android asistanısın. Kısa, anlaşılır ve doğru cevap ver."));
+                messages.put(new JSONObject().put("role", "user").put("content", userMessage));
+                JSONObject payload = new JSONObject()
+                        .put("model", MODEL)
+                        .put("messages", messages)
+                        .put("temperature", 0.7)
+                        .put("max_tokens", 700);
+
+                try (OutputStream out = connection.getOutputStream()) {
+                    out.write(payload.toString().getBytes("UTF-8"));
+                }
+
+                int code = connection.getResponseCode();
+                InputStream stream = code >= 200 && code < 300
+                        ? connection.getInputStream() : connection.getErrorStream();
+                StringBuilder body = new StringBuilder();
+                if (stream != null) {
+                    try (BufferedReader reader = new BufferedReader(
+                            new InputStreamReader(stream, "UTF-8"))) {
+                        String line;
+                        while ((line = reader.readLine()) != null) body.append(line);
+                    }
+                }
+                if (code < 200 || code >= 300) {
+                    throw new Exception("API HTTP " + code);
+                }
+                JSONObject json = new JSONObject(body.toString());
+                String answer = json.getJSONArray("choices")
+                        .getJSONObject(0).getJSONObject("message").getString("content").trim();
+                runOnUiThread(() -> {
+                    addToHistory("T: " + answer);
+                    say(answer);
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    String message = "Pojinc bağlantısı başarısız. API anahtarını ve interneti kontrol et.";
+                    addToHistory("T: " + message);
+                    say(message);
+                });
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }).start();
     }
 
     private void addToHistory(String line) {
