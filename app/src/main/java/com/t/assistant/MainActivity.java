@@ -2,9 +2,11 @@ package com.t.assistant;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.os.Bundle;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
@@ -15,6 +17,8 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
@@ -94,6 +98,11 @@ public class MainActivity extends Activity {
         voice.setOnClickListener(v -> startListening());
         root.addView(voice);
 
+        Button apps = new Button(this);
+        apps.setText("📱 Uygulamalarımı Göster");
+        apps.setOnClickListener(v -> showInstalledApps());
+        root.addView(apps);
+
         Button roblox = new Button(this);
         roblox.setText("Roblox'u Aç");
         roblox.setOnClickListener(v -> openRoblox());
@@ -143,6 +152,12 @@ public class MainActivity extends Activity {
         if (text.contains("roblox")) {
             openRoblox();
             return "Roblox'u açmayı deniyorum.";
+        }
+        if (text.startsWith("aç ") || text.startsWith("başlat ")) {
+            String appName = text.startsWith("aç ")
+                    ? message.substring(3).trim() : message.substring(7).trim();
+            if (openAppByName(appName)) return appName + " uygulamasını açıyorum.";
+            return appName + " adlı uygulamayı bulamadım.";
         }
         if (text.contains("yardım")) {
             return "Şimdilik sohbet edebilir, saati ve pil seviyesini söyleyebilir, Roblox'u açabilirim.";
@@ -212,10 +227,76 @@ public class MainActivity extends Activity {
         if (text.contains("roblox")) {
             addToHistory("Sen: " + command);
             openRoblox();
+        } else if (text.startsWith("aç ") || text.startsWith("başlat ")) {
+            addToHistory("Sen: " + command);
+            String appName = text.startsWith("aç ")
+                    ? command.substring(3).trim()
+                    : command.substring(7).trim();
+            if (openAppByName(appName)) {
+                say(appName + " uygulamasını açıyorum.");
+            } else {
+                say(appName + " adlı uygulamayı bulamadım.");
+            }
         } else {
             messageInput.setText(command);
             sendMessage();
         }
+    }
+
+    private ArrayList<ResolveInfo> getLaunchableApps() {
+        Intent launcherIntent = new Intent(Intent.ACTION_MAIN);
+        launcherIntent.addCategory(Intent.CATEGORY_LAUNCHER);
+        ArrayList<ResolveInfo> apps = new ArrayList<>(
+                getPackageManager().queryIntentActivities(launcherIntent, 0));
+        Collections.sort(apps, new Comparator<ResolveInfo>() {
+            @Override
+            public int compare(ResolveInfo a, ResolveInfo b) {
+                String first = a.loadLabel(getPackageManager()).toString();
+                String second = b.loadLabel(getPackageManager()).toString();
+                return first.compareToIgnoreCase(second);
+            }
+        });
+        return apps;
+    }
+
+    private void showInstalledApps() {
+        ArrayList<ResolveInfo> apps = getLaunchableApps();
+        if (apps.isEmpty()) {
+            say("Açılabilir uygulama bulamadım.");
+            return;
+        }
+        String[] labels = new String[apps.size()];
+        for (int i = 0; i < apps.size(); i++) {
+            labels[i] = apps.get(i).loadLabel(getPackageManager()).toString();
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Açılabilir uygulamalar")
+                .setItems(labels, (dialog, which) ->
+                        launchPackage(apps.get(which).activityInfo.packageName))
+                .setNegativeButton("Kapat", null)
+                .show();
+    }
+
+    private boolean openAppByName(String requestedName) {
+        String wanted = requestedName.toLowerCase(new Locale("tr", "TR"))
+                .replace("uygulamasını", "").replace("uygulamasini", "")
+                .replace("uygulaması", "").replace("uygulamasi", "").trim();
+        for (ResolveInfo app : getLaunchableApps()) {
+            String label = app.loadLabel(getPackageManager()).toString()
+                    .toLowerCase(new Locale("tr", "TR"));
+            if (label.equals(wanted) || label.contains(wanted) || wanted.contains(label)) {
+                return launchPackage(app.activityInfo.packageName);
+            }
+        }
+        return false;
+    }
+
+    private boolean launchPackage(String packageName) {
+        Intent launch = getPackageManager().getLaunchIntentForPackage(packageName);
+        if (launch == null) return false;
+        status.setText("Uygulama açılıyor...");
+        startActivity(launch);
+        return true;
     }
 
     private void openRoblox() {
