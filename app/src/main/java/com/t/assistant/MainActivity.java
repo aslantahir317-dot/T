@@ -163,6 +163,22 @@ public class MainActivity extends Activity {
 
     private String createLocalReply(String message) {
         String text = message.toLowerCase(new Locale("tr", "TR"));
+
+        if ((text.contains("delta") && (text.contains("kod") || text.contains("script")))
+                || (text.contains("hız hilesi") && text.contains("egg"))) {
+            return "Steal an Egg için Delta exploit/hile kodu yazamam. " +
+                    "Ama kendi Roblox oyunun için çalışan bir hız sistemi hazırlayabilirim. " +
+                    "Bu kodu Roblox Studio'da ServerScriptService içine Script olarak ekle:\\n\\n" +
+                    "local Players = game:GetService(\\"Players\\")\\n" +
+                    "local SPEED = 24 -- Kendi oyunun için hız değeri\\n\\n" +
+                    "Players.PlayerAdded:Connect(function(player)\\n" +
+                    "    player.CharacterAdded:Connect(function(character)\\n" +
+                    "        local humanoid = character:WaitForChild(\\"Humanoid\\")\\n" +
+                    "        humanoid.WalkSpeed = SPEED\\n" +
+                    "    end)\\n" +
+                    "end)\\n\\n" +
+                    "Bu yalnızca kendi Roblox deneyiminde çalışır; Steal an Egg'e veya Delta'ya enjekte edilmez.";
+        }
         if (text.contains("merhaba") || text.contains("selam")) {
             return "Merhaba! Bugün sana nasıl yardımcı olayım?";
         }
