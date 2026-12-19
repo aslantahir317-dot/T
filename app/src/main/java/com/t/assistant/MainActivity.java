@@ -98,6 +98,11 @@ public class MainActivity extends Activity {
         voice.setOnClickListener(v -> startListening());
         root.addView(voice);
 
+        Button robot = new Button(this);
+        robot.setText("3D Robotu Gör");
+        robot.setOnClickListener(v -> startActivity(new Intent(this, RobotActivity.class)));
+        root.addView(robot);
+
         Button apps = new Button(this);
         apps.setText("📱 Uygulamalarımı Göster");
         apps.setOnClickListener(v -> showInstalledApps());
