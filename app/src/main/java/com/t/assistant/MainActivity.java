@@ -40,9 +40,8 @@ public class MainActivity extends Activity {
     private static final int REQUEST_CAMERA = 43;
     private static final String PREFS = "t_local_memory";
     private static final String HISTORY = "chat_history";
-    private static final String API_KEY = "pojinc_user_key";
-    private static final String API_URL = "https://pojinc-api.onrender.com/v1/chat/completions";
-    private static final String MODEL = "qwen/qwen3.8-27b";
+    private static final String API_URL = "https://pojinc.onrender.com/api/chat";
+    private static final String PROVIDER = "openrouter";
 
     private TextView status;
     private TextView chatLog;
@@ -135,10 +134,10 @@ public class MainActivity extends Activity {
         roblox.setOnClickListener(v -> openRoblox());
         root.addView(roblox);
 
-        Button keyButton = new Button(this);
-        keyButton.setText("🔑 Pojinc API Anahtarı");
-        keyButton.setOnClickListener(v -> editApiKey());
-        root.addView(keyButton);
+        Button pojincButton = new Button(this);
+        pojincButton.setText("☁️ Pojinc Servisini Kontrol Et");
+        pojincButton.setOnClickListener(v -> checkPojinc());
+        root.addView(pojincButton);
 
         Button clear = new Button(this);
         clear.setText("Sohbet Geçmişini Temizle");
@@ -201,40 +200,31 @@ public class MainActivity extends Activity {
         return null;
     }
 
-    private void editApiKey() {
-        EditText input = new EditText(this);
-        input.setSingleLine(true);
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        input.setHint("Pojinc kullanıcı API anahtarı");
-        String saved = memory.getString(API_KEY, "");
-        if (!saved.isEmpty()) input.setText(saved);
-        new AlertDialog.Builder(this)
-                .setTitle("Pojinc API anahtarı")
-                .setMessage("Anahtar yalnızca bu uygulamanın özel alanında saklanır. GitHub koduna eklenmez.")
-                .setView(input)
-                .setPositiveButton("Kaydet", (dialog, which) -> {
-                    String key = input.getText().toString().trim();
-                    if (key.isEmpty()) {
-                        memory.edit().remove(API_KEY).apply();
-                        say("API anahtarı kaldırıldı.");
-                    } else {
-                        memory.edit().putString(API_KEY, key).apply();
-                        say("Pojinc anahtarı kaydedildi.");
-                    }
-                })
-                .setNegativeButton("Vazgeç", null)
-                .show();
+    private void checkPojinc() {
+        status.setText("Pojinc servisi kontrol ediliyor...");
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            try {
+                URL url = new URL("https://pojinc.onrender.com/health");
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setRequestMethod("GET");
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(20000);
+                int code = connection.getResponseCode();
+                String result = code >= 200 && code < 300
+                        ? "Pojinc servisi erişilebilir."
+                        : "Pojinc servisi şu anda yanıt vermiyor (HTTP " + code + ").";
+                runOnUiThread(() -> say(result));
+            } catch (Exception error) {
+                runOnUiThread(() -> say("Pojinc servisine ulaşılamadı. İnternet bağlantını kontrol et."));
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }).start();
     }
 
     private void askPojinc(String userMessage) {
-        String key = memory.getString(API_KEY, "");
-        if (key.isEmpty()) {
-            String warning = "Gerçek yapay zekâ için Pojinc API anahtarını ekle.";
-            addToHistory("T: " + warning);
-            say(warning);
-            return;
-        }
-        status.setText("T düşünüyor...");
+        status.setText("Pojinc düşünüyor...");
         new Thread(() -> {
             HttpURLConnection connection = null;
             try {
@@ -242,35 +232,13 @@ public class MainActivity extends Activity {
                 connection = (HttpURLConnection) url.openConnection();
                 connection.setRequestMethod("POST");
                 connection.setConnectTimeout(20000);
-                connection.setReadTimeout(45000);
+                connection.setReadTimeout(60000);
                 connection.setDoOutput(true);
                 connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-                connection.setRequestProperty("Authorization", "Bearer " + key);
 
-                JSONArray messages = new JSONArray();
-                messages.put(new JSONObject()
-                        .put("role", "system")
-                        .put("content", "Sen T adlı Türkçe konuşan, yardımcı ve güvenli bir Android asistanısın. Kısa, anlaşılır ve doğru cevap ver. Önceki sohbet mesajlarını bağlam olarak kullan; emin olmadığın bilgileri uydurma."));
-                String[] recentLines = history.split("\\n");
-                int end = Math.max(0, recentLines.length - 1);
-                int start = Math.max(0, end - 12);
-                for (int i = start; i < end; i++) {
-                    String line = recentLines[i];
-                    if (line.startsWith("Sen: ")) {
-                        messages.put(new JSONObject().put("role", "user")
-                                .put("content", line.substring(5)));
-                    } else if (line.startsWith("T: ")) {
-                        messages.put(new JSONObject().put("role", "assistant")
-                                .put("content", line.substring(3)));
-                    }
-                }
-                messages.put(new JSONObject().put("role", "user").put("content", userMessage));
                 JSONObject payload = new JSONObject()
-                        .put("model", MODEL)
-                        .put("messages", messages)
-                        .put("temperature", 0.7)
-                        .put("max_tokens", 700);
-
+                        .put("message", userMessage)
+                        .put("provider", PROVIDER);
                 try (OutputStream out = connection.getOutputStream()) {
                     out.write(payload.toString().getBytes("UTF-8"));
                 }
@@ -287,18 +255,21 @@ public class MainActivity extends Activity {
                     }
                 }
                 if (code < 200 || code >= 300) {
-                    throw new Exception("API HTTP " + code);
+                    throw new Exception("POJINC HTTP " + code);
                 }
                 JSONObject json = new JSONObject(body.toString());
-                String answer = json.getJSONArray("choices")
-                        .getJSONObject(0).getJSONObject("message").getString("content").trim();
+                String answer = json.optString("reply", "").trim();
+                if (answer.isEmpty()) {
+                    String detail = json.optString("error", "Boş yanıt alındı.");
+                    throw new Exception(detail);
+                }
                 runOnUiThread(() -> {
                     addToHistory("T: " + answer);
                     say(answer);
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
-                    String message = "Pojinc bağlantısı başarısız. API anahtarını ve interneti kontrol et.";
+                    String message = "Pojinc bağlantısı başarısız. Servis durumunu kontrol et.";
                     addToHistory("T: " + message);
                     say(message);
                 });
